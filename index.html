@@ -1,0 +1,2645 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>K300 Smart Kettle - State-Based Interaction Specification</title>
+    <style>
+      /* CSS RESET & VARS */
+      :root {
+        --bg-page: #afafff; /* Premium pastel lavender-blue background */
+        --bg-dashboard: #030339; /* Deep navy blue specification sheet */
+        --bg-panel: #06064c; /* Darker navy for preview chamber */
+        --bg-card: #0b0b54; /* Slate navy for individual cards */
+        --border-muted: rgba(175, 175, 255, 0.2);
+        --border-bright: rgba(175, 175, 255, 0.45);
+
+        --text-main: #ffffff;
+        --text-accent: #afafff;
+        --text-muted: #8385a6;
+
+        /* State Specific Colors */
+        --color-off: #718096;
+        --color-idle: #f5f5f5;
+        --color-heating: #2f80ed;
+        --color-ready: #27ae60;
+        --color-keepwarm: #f2c94c;
+        --color-nowater: #f2994a;
+        --color-overheat: #eb5757;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background-color: var(--bg-page);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+        color: var(--text-main);
+        padding: 40px 20px;
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+
+      /* DASHBOARD LAYOUT */
+      .dashboard {
+        background-color: var(--bg-dashboard);
+        width: 100%;
+        max-width: 1250px;
+        border-radius: 20px;
+        box-shadow: 0 25px 70px rgba(3, 3, 57, 0.35);
+        border: 1px solid var(--border-bright);
+        padding: 35px;
+        overflow: hidden;
+      }
+
+      /* HEADER */
+      .header {
+        border-bottom: 1px solid var(--border-muted);
+        padding-bottom: 25px;
+        margin-bottom: 30px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 20px;
+      }
+
+      .header-left h1 {
+        font-size: 1.8rem;
+        letter-spacing: 1px;
+        font-weight: 800;
+        text-transform: uppercase;
+        color: #ffffff;
+        margin-bottom: 6px;
+      }
+
+      .header-left p {
+        color: var(--text-accent);
+        font-size: 0.95rem;
+        font-weight: 500;
+      }
+
+      .header-metadata {
+        text-align: right;
+        font-family: monospace;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+        line-height: 1.5;
+      }
+
+      .header-metadata span {
+        color: var(--text-accent);
+      }
+
+      /* MAIN CONTENT GRID */
+      .main-grid {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 30px;
+      }
+
+      @media (max-width: 968px) {
+        .main-grid {
+          grid-template-columns: 1fr;
+        }
+        .header-metadata {
+          text-align: left;
+        }
+      }
+
+      /* LEFT PANEL: SIMULATOR & PREVIEW */
+      .preview-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .preview-chamber {
+        background-color: var(--bg-panel);
+        border-radius: 14px;
+        border: 1px solid var(--border-muted);
+        height: 340px;
+        position: relative;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        overflow: hidden;
+        box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.4);
+      }
+
+      /* Technical Blueprint Grid Pattern Backing */
+      .preview-chamber::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-size: 20px 20px;
+        background-image:
+          linear-gradient(
+            to right,
+            rgba(175, 175, 255, 0.03) 1px,
+            transparent 1px
+          ),
+          linear-gradient(
+            to bottom,
+            rgba(175, 175, 255, 0.03) 1px,
+            transparent 1px
+          );
+        pointer-events: none;
+      }
+
+      /* Decorative blueprint corner marks */
+      .corner-marker {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-color: var(--text-muted);
+        border-style: solid;
+        opacity: 0.35;
+      }
+      .top-left {
+        top: 12px;
+        left: 12px;
+        border-width: 1px 0 0 1px;
+      }
+      .top-right {
+        top: 12px;
+        right: 12px;
+        border-width: 1px 1px 0 0;
+      }
+      .bottom-left {
+        bottom: 12px;
+        left: 12px;
+        border-width: 0 0 1px 1px;
+      }
+      .bottom-right {
+        bottom: 12px;
+        right: 12px;
+        border-width: 0 1px 1px 0;
+      }
+
+      /* KETTLE SVG CONTAINER */
+      .kettle-visualizer {
+        position: relative;
+        width: 148px;
+        height: 214px;
+      }
+
+      .kettle-svg-wrapper {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 148px;
+        height: 214px;
+        display: none;
+        opacity: 0;
+        transition: opacity 0.3s ease-in-out;
+      }
+
+      .kettle-svg-wrapper.active {
+        display: block;
+        opacity: 1;
+      }
+
+      /* DYNAMIC FEEDBACK ANIMATIONS */
+
+      /* HEATING state: Breathing blue LED ring + steam rise */
+      .active-HEATING .kettle-svg-wrapper.active g[filter*="filter0"] path {
+        animation: breathe-glow 2s ease-in-out infinite;
+      }
+      .active-HEATING .kettle-svg-wrapper.active path[stroke="#3B82F6"] {
+        animation: breathe-ring 2s ease-in-out infinite;
+      }
+      .active-HEATING .kettle-svg-wrapper.active g[opacity="0.55"] {
+        animation: steam-drifting 2.5s ease-in-out infinite;
+        transform-origin: bottom center;
+      }
+
+      /* READY state: Confirmation double flash then solid green */
+      .active-READY .kettle-svg-wrapper.active g[filter*="filter0"] path {
+        animation: confirm-flash-glow 1.5s ease-out 1 forwards;
+      }
+      .active-READY .kettle-svg-wrapper.active path[stroke="#22C55E"] {
+        animation: confirm-flash-ring 1.5s ease-out 1 forwards;
+      }
+
+      /* KEEP WARM state: Very slow pulse */
+      .active-KEEP_WARM .kettle-svg-wrapper.active g[filter*="filter0"] path {
+        animation: pulse-slow-glow 4s ease-in-out infinite;
+      }
+      .active-KEEP_WARM .kettle-svg-wrapper.active path[stroke="#F59E0B"] {
+        animation: pulse-slow-ring 4s ease-in-out infinite;
+      }
+
+      /* ERROR NO WATER state: Orange pulse warning */
+      .active-ERROR_NO_WATER
+        .kettle-svg-wrapper.active
+        g[filter*="filter0"]
+        path {
+        animation: warning-pulse-glow 1.2s ease-in-out infinite;
+      }
+      .active-ERROR_NO_WATER .kettle-svg-wrapper.active path[stroke="#F97316"] {
+        animation: warning-pulse-ring 1.2s ease-in-out infinite;
+      }
+
+      /* ERROR OVERHEAT state: Aggressive red alert pulse + thermal shake */
+      .active-ERROR_OVERHEAT .kettle-svg-wrapper.active {
+        animation: critical-shake 0.4s ease-in-out infinite;
+      }
+      .active-ERROR_OVERHEAT
+        .kettle-svg-wrapper.active
+        g[filter*="filter0"]
+        path {
+        animation: critical-pulse-glow 0.6s cubic-bezier(0.4, 0, 0.6, 1)
+          infinite;
+      }
+      .active-ERROR_OVERHEAT .kettle-svg-wrapper.active path[stroke="#EF4444"] {
+        animation: critical-pulse-ring 0.6s cubic-bezier(0.4, 0, 0.6, 1)
+          infinite;
+      }
+
+      /* KEYFRAME ANIMATIONS */
+      @keyframes breathe-glow {
+        0%,
+        100% {
+          fill-opacity: 0.15;
+        }
+        50% {
+          fill-opacity: 0.6;
+        }
+      }
+      @keyframes breathe-ring {
+        0%,
+        100% {
+          opacity: 0.4;
+          stroke-width: 1.8px;
+        }
+        50% {
+          opacity: 1;
+          stroke-width: 3.5px;
+        }
+      }
+      @keyframes steam-drifting {
+        0% {
+          transform: translateY(0) scaleY(0.95);
+          opacity: 0.15;
+        }
+        50% {
+          transform: translateY(-7px) scaleY(1.1);
+          opacity: 0.7;
+        }
+        100% {
+          transform: translateY(-14px) scaleY(0.9);
+          opacity: 0;
+        }
+      }
+
+      @keyframes confirm-flash-glow {
+        0%,
+        24%,
+        48% {
+          fill-opacity: 0.05;
+        }
+        12%,
+        36% {
+          fill-opacity: 0.95;
+        }
+        60%,
+        100% {
+          fill-opacity: 0.4;
+        }
+      }
+      @keyframes confirm-flash-ring {
+        0%,
+        24%,
+        48% {
+          opacity: 0.1;
+          stroke-width: 1.5px;
+        }
+        12%,
+        36% {
+          opacity: 1;
+          stroke-width: 4px;
+        }
+        60%,
+        100% {
+          opacity: 1;
+          stroke-width: 2.58997px;
+        }
+      }
+
+      @keyframes pulse-slow-glow {
+        0%,
+        100% {
+          fill-opacity: 0.1;
+        }
+        50% {
+          fill-opacity: 0.45;
+        }
+      }
+      @keyframes pulse-slow-ring {
+        0%,
+        100% {
+          opacity: 0.25;
+          stroke-width: 1.8px;
+        }
+        50% {
+          opacity: 0.85;
+          stroke-width: 3px;
+        }
+      }
+
+      @keyframes warning-pulse-glow {
+        0%,
+        100% {
+          fill-opacity: 0.15;
+        }
+        50% {
+          fill-opacity: 0.65;
+        }
+      }
+      @keyframes warning-pulse-ring {
+        0%,
+        100% {
+          opacity: 0.35;
+          stroke-width: 2px;
+        }
+        50% {
+          opacity: 1;
+          stroke-width: 3.5px;
+        }
+      }
+
+      @keyframes critical-pulse-glow {
+        0%,
+        100% {
+          fill-opacity: 0.15;
+        }
+        50% {
+          fill-opacity: 0.95;
+        }
+      }
+      @keyframes critical-pulse-ring {
+        0%,
+        100% {
+          opacity: 0.2;
+          stroke-width: 1.5px;
+        }
+        50% {
+          opacity: 1;
+          stroke-width: 4.5px;
+        }
+      }
+      @keyframes critical-shake {
+        0%,
+        100% {
+          transform: translate(0, 0);
+        }
+        25% {
+          transform: translate(0.5px, 0.5px);
+        }
+        50% {
+          transform: translate(-0.5px, 0.5px);
+        }
+        75% {
+          transform: translate(-0.5px, -0.5px);
+        }
+      }
+
+      /* CHAMBER STATUS LAYER */
+      .chamber-badge {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        font-family: monospace;
+        font-size: 0.75rem;
+        padding: 4px 8px;
+        border-radius: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .chamber-temp-sim {
+        position: absolute;
+        top: 15px;
+        left: 15px;
+        font-family: monospace;
+        font-size: 0.85rem;
+        color: var(--text-accent);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .temp-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background-color: var(--color-idle);
+      }
+
+      .temp-dot.simulating {
+        animation: blinking 1s infinite;
+      }
+
+      @keyframes blinking {
+        0%,
+        100% {
+          opacity: 0.3;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+
+      /* QUICK CONTROLS BAR */
+      .controls-bar {
+        background-color: var(--bg-card);
+        border-radius: 12px;
+        border: 1px solid var(--border-muted);
+        padding: 15px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+      }
+
+      .control-btn {
+        background: rgba(175, 175, 255, 0.1);
+        border: 1px solid var(--border-muted);
+        color: #ffffff;
+        padding: 8px 16px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 600;
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .control-btn:hover {
+        background: rgba(175, 175, 255, 0.2);
+        border-color: var(--border-bright);
+      }
+
+      .control-btn:active {
+        transform: scale(0.97);
+      }
+
+      .cycle-btn {
+        background: rgba(39, 174, 96, 0.15);
+        border: 1px solid rgba(39, 174, 96, 0.4);
+        color: #4ade80;
+      }
+
+      .cycle-btn:hover {
+        background: rgba(39, 174, 96, 0.25);
+        border-color: #4ade80;
+      }
+
+      .cycle-btn.active {
+        background: #27ae60;
+        color: #ffffff;
+        border-color: #27ae60;
+        animation: blinking 2s infinite;
+      }
+
+      .dropdown-select {
+        background-color: var(--bg-panel);
+        color: #ffffff;
+        border: 1px solid var(--border-muted);
+        padding: 8px 12px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        cursor: pointer;
+        outline: none;
+        flex-grow: 1;
+        max-width: 200px;
+      }
+
+      .dropdown-select:focus {
+        border-color: var(--border-bright);
+      }
+
+      /* TELEMETRY READOUT */
+      .telemetry-card {
+        background-color: var(--bg-card);
+        border-radius: 12px;
+        border: 1px solid var(--border-muted);
+        padding: 20px;
+      }
+
+      .telemetry-title {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        margin-bottom: 15px;
+        font-weight: 700;
+        border-bottom: 1px solid rgba(175, 175, 255, 0.1);
+        padding-bottom: 8px;
+      }
+
+      .telemetry-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 15px;
+      }
+
+      .telemetry-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .telemetry-label {
+        font-family: monospace;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+      }
+
+      .telemetry-value {
+        font-family: monospace;
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #ffffff;
+      }
+
+      /* RIGHT PANEL: STATE LIST CARDS */
+      .state-list-container {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .state-card {
+        background-color: var(--bg-card);
+        border: 1px solid var(--border-muted);
+        border-radius: 10px;
+        padding: 14px 18px;
+        cursor: pointer;
+        transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: relative;
+        overflow: hidden;
+      }
+
+      .state-card::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 4px;
+        background-color: var(--border-muted);
+        transition: all 0.2s ease;
+      }
+
+      .state-card:hover {
+        transform: translateX(4px);
+        border-color: var(--border-bright);
+        background-color: rgba(11, 11, 84, 0.7);
+      }
+
+      /* ACTIVE CARD STATE RULES */
+      .state-card.active {
+        background-color: rgba(175, 175, 255, 0.08);
+      }
+
+      .state-card.active::before {
+        width: 6px;
+      }
+
+      /* Dynamic Border & Left accent coloring */
+      .state-card.card-off.active {
+        border-color: var(--color-off);
+      }
+      .state-card.card-off.active::before {
+        background-color: var(--color-off);
+      }
+
+      .state-card.card-idle.active {
+        border-color: var(--color-idle);
+      }
+      .state-card.card-idle.active::before {
+        background-color: var(--color-idle);
+      }
+
+      .state-card.card-heating.active {
+        border-color: var(--color-heating);
+      }
+      .state-card.card-heating.active::before {
+        background-color: var(--color-heating);
+      }
+
+      .state-card.card-ready.active {
+        border-color: var(--color-ready);
+      }
+      .state-card.card-ready.active::before {
+        background-color: var(--color-ready);
+      }
+
+      .state-card.card-keepwarm.active {
+        border-color: var(--color-keepwarm);
+      }
+      .state-card.card-keepwarm.active::before {
+        background-color: var(--color-keepwarm);
+      }
+
+      .state-card.card-nowater.active {
+        border-color: var(--color-nowater);
+      }
+      .state-card.card-nowater.active::before {
+        background-color: var(--color-nowater);
+      }
+
+      .state-card.card-overheat.active {
+        border-color: var(--color-overheat);
+      }
+      .state-card.card-overheat.active::before {
+        background-color: var(--color-overheat);
+      }
+
+      /* CARD BODY DETAILS */
+      .card-left {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        flex-grow: 1;
+      }
+
+      .state-swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        box-shadow: 0 0 8px rgba(255, 255, 255, 0.15);
+      }
+
+      .swatch-off {
+        background-color: var(--color-off);
+      }
+      .swatch-idle {
+        background-color: var(--color-idle);
+        box-shadow: 0 0 8px #fff;
+      }
+      .swatch-heating {
+        background-color: var(--color-heating);
+        box-shadow: 0 0 8px var(--color-heating);
+      }
+      .swatch-ready {
+        background-color: var(--color-ready);
+        box-shadow: 0 0 8px var(--color-ready);
+      }
+      .swatch-keepwarm {
+        background-color: var(--color-keepwarm);
+        box-shadow: 0 0 8px var(--color-keepwarm);
+      }
+      .swatch-nowater {
+        background-color: var(--color-nowater);
+        box-shadow: 0 0 8px var(--color-nowater);
+      }
+      .swatch-overheat {
+        background-color: var(--color-overheat);
+        box-shadow: 0 0 8px var(--color-overheat);
+      }
+
+      .card-details {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .card-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .card-name {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #ffffff;
+      }
+
+      .shortcut-key {
+        font-family: monospace;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        background: rgba(175, 175, 255, 0.15);
+        padding: 1px 5px;
+        border-radius: 3px;
+      }
+
+      .card-description {
+        font-size: 0.78rem;
+        color: var(--text-muted);
+        line-height: 1.35;
+      }
+
+      .card-badge {
+        font-family: monospace;
+        font-size: 0.68rem;
+        padding: 3px 6px;
+        border-radius: 3px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        white-space: nowrap;
+      }
+
+      .badge-off {
+        background-color: rgba(113, 128, 150, 0.15);
+        color: #a0aec0;
+        border: 1px solid rgba(113, 128, 150, 0.3);
+      }
+      .badge-standby {
+        background-color: rgba(245, 245, 245, 0.1);
+        color: #f5f5f5;
+        border: 1px solid rgba(245, 245, 245, 0.2);
+      }
+      .badge-progress {
+        background-color: rgba(47, 128, 237, 0.15);
+        color: #63b3ed;
+        border: 1px solid rgba(47, 128, 237, 0.3);
+      }
+      .badge-confirm {
+        background-color: rgba(39, 174, 96, 0.15);
+        color: #68d391;
+        border: 1px solid rgba(39, 174, 96, 0.3);
+      }
+      .badge-maintenance {
+        background-color: rgba(242, 201, 76, 0.15);
+        color: #f6e05e;
+        border: 1px solid rgba(242, 201, 76, 0.3);
+      }
+      .badge-error {
+        background-color: rgba(235, 87, 87, 0.15);
+        color: #fc8181;
+        border: 1px solid rgba(235, 87, 87, 0.3);
+      }
+
+      /* PUI SYSTEM DOCUMENTATION MATRIX (FOOTER) */
+      .spec-matrix-section {
+        margin-top: 40px;
+        border-top: 1px solid var(--border-muted);
+        padding-top: 30px;
+      }
+
+      .matrix-title {
+        font-size: 1.1rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        margin-bottom: 15px;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .table-wrapper {
+        width: 100%;
+        overflow-x: auto;
+        border-radius: 8px;
+        border: 1px solid var(--border-muted);
+      }
+
+      .matrix-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.8rem;
+        text-align: left;
+      }
+
+      .matrix-table th {
+        background-color: var(--bg-panel);
+        color: var(--text-accent);
+        padding: 12px 16px;
+        font-family: monospace;
+        font-weight: 700;
+        text-transform: uppercase;
+        border-bottom: 1px solid var(--border-muted);
+      }
+
+      .matrix-table td {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border-muted);
+        color: var(--text-muted);
+        line-height: 1.4;
+      }
+
+      .matrix-table tr:hover td {
+        color: #ffffff;
+        background-color: rgba(175, 175, 255, 0.02);
+      }
+
+      .matrix-state-label {
+        font-weight: 700;
+        color: #ffffff;
+        font-family: monospace;
+      }
+
+      /* KEYBOARD LEGEND BAR */
+      .keyboard-legend-bar {
+        margin-top: 25px;
+        background: rgba(175, 175, 255, 0.05);
+        border-radius: 8px;
+        padding: 12px 18px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        border: 1px solid rgba(175, 175, 255, 0.1);
+      }
+
+      .legend-title {
+        font-size: 0.75rem;
+        color: var(--text-accent);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .legend-keys {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .key-badge {
+        font-family: monospace;
+        font-size: 0.7rem;
+        background-color: var(--bg-panel);
+        color: var(--text-main);
+        border: 1px solid var(--border-muted);
+        padding: 3px 7px;
+        border-radius: 4px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+      }
+
+      .key-badge span {
+        color: var(--text-accent);
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="dashboard" id="dashboard-node">
+      <!-- HEADER -->
+      <div class="header">
+        <div class="header-left">
+          <h1>Smart Kettle</h1>
+          <p>
+            Physical User Interface (PUI) State-Based Behavior Specification
+          </p>
+        </div>
+        <div class="header-metadata">
+          Neoversity &copy; 2026<br />
+          Assignment: <span>_PUI_task_1</span><br />
+          Smart Kettle: <span>LED Ring Language</span>
+        </div>
+      </div>
+
+      <!-- MAIN INTERACTIVE WORKSPACE -->
+      <div class="main-grid">
+        <!-- LEFT: VIEWPORT & TELEMETRY -->
+        <div class="preview-panel">
+          <!-- PREVIEW BOX (VIEWPORT) -->
+          <div class="preview-chamber" id="preview-viewport">
+            <div class="corner-marker top-left"></div>
+            <div class="corner-marker top-right"></div>
+            <div class="corner-marker bottom-left"></div>
+            <div class="corner-marker bottom-right"></div>
+
+            <!-- Ambient Telemetry overlay on Preview Frame -->
+            <div class="chamber-temp-sim">
+              <div class="temp-dot" id="simulator-status-dot"></div>
+              <span id="simulator-temp-display">--.-°C</span>
+            </div>
+
+            <div
+              class="chamber-badge"
+              id="chamber-state-badge"
+              style="
+                color: var(--color-idle);
+                border-color: rgba(245, 245, 245, 0.3);
+              "
+            >
+              IDLE
+            </div>
+
+            <!-- KETTLE ARTWORK (VERBATIM SVGs) -->
+            <div class="kettle-visualizer">
+              <!-- 1: OFF STATE (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-OFF">
+                <svg
+                  width="148"
+                  height="208"
+                  viewBox="0 0 148 208"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2004)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    d="M99.6676 40.2023H47.869C45.6684 40.2023 43.8845 42.2266 43.8845 44.7238C43.8845 47.2209 45.6684 49.2452 47.869 49.2452H99.6676C101.868 49.2452 103.652 47.2209 103.652 44.7238C103.652 42.2266 101.868 40.2023 99.6676 40.2023Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.081 35.6809H68.4557C66.6219 35.6809 65.1353 37.3679 65.1353 39.4488C65.1353 41.5297 66.6219 43.2166 68.4557 43.2166H79.081C80.9148 43.2166 82.4014 41.5297 82.4014 39.4488C82.4014 37.3679 80.9148 35.6809 79.081 35.6809Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M108.854 76.4992C116.823 76.4992 120.808 84.7885 120.808 101.367C120.808 118.448 116.823 126.988 108.854 126.988"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M108.854 76.4992C116.823 76.4992 120.808 84.7885 120.808 101.367C120.808 117.443 116.823 125.984 108.854 126.988"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M109.515 66.8461C110.98 66.9333 112.276 64.6454 112.41 61.7361C112.545 58.8268 111.466 56.3978 110.001 56.3106C108.536 56.2235 107.239 58.5113 107.105 61.4206C106.971 64.3299 108.049 66.759 109.515 66.8461Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M37.7971 48.6172C38.913 88.2723 39.5386 110.505 40.6544 150.16C40.6544 158.073 45.7341 162.908 55.8934 164.667H92.086C102.245 162.908 107.325 158.073 107.325 150.16L110.182 48.6172H37.7971Z"
+                    fill="url(#paint1_linear_8_2004)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M51.7429 59.9207L56.3915 155.624Z" fill="black" />
+                    <path
+                      d="M51.7429 59.9207L56.3915 155.624"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M37.7969 48.8708C38.0658 48.8708 38.2869 49.0835 38.2969 49.3522L38.9609 67.4382C38.9694 67.6695 38.8178 67.8763 38.5947 67.9382C38.3716 67.9999 38.1352 67.9006 38.0234 67.6979L28.0625 49.612C27.9773 49.4572 27.9796 49.269 28.0693 49.1169C28.1593 48.9646 28.3232 48.8708 28.5 48.8708H37.7969Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="86.6074"
+                    cy="104.381"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="86.6073"
+                    cy="130.003"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <linearGradient
+                      id="paint0_linear_8_2004"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2004"
+                      x1="37.7971"
+                      y1="48.6172"
+                      x2="110.182"
+                      y2="48.6172"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 2: IDLE STATE (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-IDLE">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <g filter="url(#filter0_f_8_2024)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.838 73.9999 159.838C45.3919 159.838 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="white"
+                      fill-opacity="0.12"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2024)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <g filter="url(#filter1_f_8_2024)">
+                    <path
+                      d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.465 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.465 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                      stroke="white"
+                      stroke-opacity="0.65"
+                      stroke-width="2.58997"
+                    />
+                  </g>
+                  <path
+                    d="M100.334 40.2023H48.5355C46.3349 40.2023 44.551 42.2266 44.551 44.7238C44.551 47.2209 46.3349 49.2452 48.5355 49.2452H100.334C102.535 49.2452 104.319 47.2209 104.319 44.7238C104.319 42.2266 102.535 40.2023 100.334 40.2023Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.7475 35.6809H69.1222C67.2884 35.6809 65.8018 37.3679 65.8018 39.4488C65.8018 41.5297 67.2884 43.2166 69.1222 43.2166H79.7475C81.5813 43.2166 83.0679 41.5297 83.0679 39.4488C83.0679 37.3679 81.5813 35.6809 79.7475 35.6809Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M109.521 76.4992C117.49 76.4992 121.474 84.7885 121.474 101.367C121.474 118.448 117.49 126.988 109.521 126.988"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M109.521 76.4992C117.49 76.4992 121.474 84.7885 121.474 101.367C121.474 117.443 117.49 125.984 109.521 126.988"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M110.181 66.8461C111.646 66.9333 112.943 64.6454 113.077 61.7361C113.211 58.8268 112.133 56.3978 110.668 56.3106C109.203 56.2235 107.906 58.5113 107.772 61.4206C107.637 64.3299 108.716 66.759 110.181 66.8461Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M38.4636 48.6172C39.5795 88.2723 40.2051 110.505 41.3209 150.16C41.3209 158.073 46.4006 162.908 56.5599 164.667H92.7525C102.912 162.908 107.991 158.073 107.991 150.16L110.849 48.6172H38.4636Z"
+                    fill="url(#paint1_linear_8_2024)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M52.4094 59.9207L57.058 155.624Z" fill="black" />
+                    <path
+                      d="M52.4094 59.9207L57.058 155.624"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M38.4634 48.8708C38.7323 48.8708 38.9534 49.0835 38.9634 49.3522L39.6274 67.4382C39.6359 67.6695 39.4844 67.8763 39.2612 67.9382C39.0381 67.9999 38.8017 67.9006 38.6899 67.6979L28.729 49.612C28.6438 49.4572 28.6461 49.269 28.7358 49.1169C28.8258 48.9646 28.9897 48.8708 29.1665 48.8708H38.4634Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="87.2739"
+                    cy="104.381"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="87.2738"
+                    cy="130.003"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2024"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2024"
+                      />
+                    </filter>
+                    <filter
+                      id="filter1_f_8_2024"
+                      x="23.1255"
+                      y="154.474"
+                      width="103.229"
+                      height="32.9297"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="4.43996"
+                        result="effect1_foregroundBlur_8_2024"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2024"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2024"
+                      x1="38.4636"
+                      y1="48.6172"
+                      x2="110.849"
+                      y2="48.6172"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 3: HEATING STATE (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-HEATING">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    opacity="0.08"
+                    d="M73.9999 179.448C100.973 179.448 122.839 175.638 122.839 170.938C122.839 166.238 100.973 162.428 73.9999 162.428C47.0266 162.428 25.1604 166.238 25.1604 170.938C25.1604 175.638 47.0266 179.448 73.9999 179.448Z"
+                    stroke="#3B82F6"
+                    stroke-width="1.47999"
+                  />
+                  <path
+                    opacity="0.14"
+                    d="M74 181.298C104.243 181.298 128.759 176.66 128.759 170.938C128.759 165.217 104.243 160.578 74 160.578C43.7571 160.578 19.2405 165.217 19.2405 170.938C19.2405 176.66 43.7571 181.298 74 181.298Z"
+                    stroke="#3B82F6"
+                    stroke-width="1.47999"
+                  />
+                  <path
+                    opacity="0.2"
+                    d="M74 183.148C107.512 183.148 134.679 177.682 134.679 170.938C134.679 164.195 107.512 158.728 74 158.728C40.4877 158.728 13.3206 164.195 13.3206 170.938C13.3206 177.682 40.4877 183.148 74 183.148Z"
+                    stroke="#3B82F6"
+                    stroke-width="1.47999"
+                  />
+                  <g filter="url(#filter0_f_8_2045)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.838 73.9999 159.838C45.3919 159.838 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="#3B82F6"
+                      fill-opacity="0.35"
+                    />
+                  </g>
+                  <g opacity="0.55">
+                    <path
+                      opacity="0.266885"
+                      d="M28.3749 31.5451C25.9083 23.6518 26.4016 16.7452 29.8549 10.8253"
+                      stroke="white"
+                      stroke-opacity="0.6"
+                      stroke-width="2.21998"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      opacity="0.0774043"
+                      d="M37.2549 27.1051C35.7749 19.2119 36.7615 12.3053 40.2148 6.38531"
+                      stroke="white"
+                      stroke-opacity="0.45"
+                      stroke-width="1.84998"
+                      stroke-linecap="round"
+                    />
+                    <path
+                      opacity="0.232244"
+                      d="M46.1348 30.0651C48.1081 22.1718 47.6148 15.2652 44.6548 9.34528"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="1.47999"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2045)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 168.718 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    opacity="0.935796"
+                    d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.464 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.464 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                    stroke="#3B82F6"
+                    stroke-width="2.58997"
+                  />
+                  <path
+                    d="M99.6676 38.921H47.869C45.6684 38.921 43.8845 40.9453 43.8845 43.4424C43.8845 45.9395 45.6684 47.9638 47.869 47.9638H99.6676C101.868 47.9638 103.652 45.9395 103.652 43.4424C103.652 40.9453 101.868 38.921 99.6676 38.921Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.081 34.3996H68.4557C66.6219 34.3996 65.1353 36.0865 65.1353 38.1674C65.1353 40.2484 66.6219 41.9353 68.4557 41.9353H79.081C80.9148 41.9353 82.4014 40.2484 82.4014 38.1674C82.4014 36.0865 80.9148 34.3996 79.081 34.3996Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M108.854 75.2178C116.823 75.2178 120.808 83.5071 120.808 100.086C120.808 117.166 116.823 125.707 108.854 125.707"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M108.854 75.2178C116.823 75.2178 120.808 83.5071 120.808 100.086C120.808 116.162 116.823 124.702 108.854 125.707"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M109.515 65.5648C110.98 65.6519 112.276 63.3641 112.41 60.4548C112.545 57.5455 111.466 55.1164 110.001 55.0293C108.536 54.9422 107.239 57.23 107.105 60.1393C106.971 63.0486 108.049 65.4776 109.515 65.5648Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M37.7971 47.3359C38.913 86.991 39.5386 109.224 40.6544 148.879C40.6544 156.792 45.7341 161.627 55.8934 163.385H92.086C102.245 163.385 107.325 156.792 107.325 148.879L110.182 47.3359H37.7971Z"
+                    fill="url(#paint1_linear_8_2045)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M51.7429 58.6393L56.3915 154.342Z" fill="black" />
+                    <path
+                      d="M51.7429 58.6393L56.3915 154.342"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M37.7969 47.5894C38.0658 47.5894 38.2869 47.8021 38.2969 48.0709L38.9609 66.1568C38.9694 66.3882 38.8178 66.595 38.5947 66.6568C38.3716 66.7186 38.1352 66.6192 38.0234 66.4166L28.0625 48.3306C27.9773 48.1759 27.9796 47.9877 28.0693 47.8355C28.1593 47.6833 28.3232 47.5894 28.5 47.5894H37.7969Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="86.6074"
+                    cy="103.1"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="86.6073"
+                    cy="128.721"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2045"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2045"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2045"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2045"
+                      x1="37.7971"
+                      y1="47.3359"
+                      x2="110.182"
+                      y2="47.3359"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 4: READY STATE (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-READY">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <g filter="url(#filter0_f_8_2073)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.838 73.9999 159.838C45.3919 159.838 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="#22C55E"
+                      fill-opacity="0.4"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2073)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    opacity="0.981485"
+                    d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.464 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.464 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                    stroke="#22C55E"
+                    stroke-width="2.58997"
+                  />
+                  <path
+                    d="M99.3341 38.921H47.5355C45.3349 38.921 43.551 40.9453 43.551 43.4424C43.551 45.9395 45.3349 47.9638 47.5355 47.9638H99.3341C101.535 47.9638 103.319 45.9395 103.319 43.4424C103.319 40.9453 101.535 38.921 99.3341 38.921Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M78.7475 34.3996H68.1222C66.2884 34.3996 64.8018 36.0865 64.8018 38.1674C64.8018 40.2484 66.2884 41.9353 68.1222 41.9353H78.7475C80.5813 41.9353 82.0679 40.2484 82.0679 38.1674C82.0679 36.0865 80.5813 34.3996 78.7475 34.3996Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M108.521 75.2178C116.49 75.2178 120.474 83.5071 120.474 100.086C120.474 117.166 116.49 125.707 108.521 125.707"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M108.521 75.2178C116.49 75.2178 120.474 83.5071 120.474 100.086C120.474 116.162 116.49 124.702 108.521 125.707"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M109.181 65.5648C110.646 65.6519 111.943 63.3641 112.077 60.4548C112.211 57.5455 111.133 55.1164 109.668 55.0293C108.203 54.9422 106.906 57.23 106.772 60.1393C106.637 63.0486 107.716 65.4776 109.181 65.5648Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M37.4636 47.3359C38.5795 86.991 39.2051 109.224 40.3209 148.879C40.3209 156.792 45.4006 161.627 55.5599 163.385H91.7525C101.912 161.627 106.991 156.792 106.991 148.879L109.849 47.3359H37.4636Z"
+                    fill="url(#paint1_linear_8_2073)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M51.4094 58.6393L56.058 154.342Z" fill="black" />
+                    <path
+                      d="M51.4094 58.6393L56.058 154.342"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M37.4634 47.5894C37.7323 47.5894 37.9534 47.8021 37.9634 48.0709L38.6274 66.1568C38.6359 66.3882 38.4844 66.595 38.2612 66.6568C38.0381 66.7186 37.8017 66.6192 37.6899 66.4166L27.729 48.3306C27.729 48.3306 27.6438 48.1759 27.6461 47.9877 27.7358 47.8355C27.8258 47.6833 27.9897 47.5894 28.1665 47.5894H37.4634Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="86.2739"
+                    cy="103.1"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="86.2738"
+                    cy="128.721"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2073"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2073"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2073"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2073"
+                      x1="37.4636"
+                      y1="47.3359"
+                      x2="109.849"
+                      y2="47.3359"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 5: KEEP WARM STATE (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-KEEP_WARM">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <g filter="url(#filter0_f_8_2094)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.838 73.9999 159.838C45.3919 159.838 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="#F59E0B"
+                      fill-opacity="0.3"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2094)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    opacity="0.895673"
+                    d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.464 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.464 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                    stroke="#F59E0B"
+                    stroke-width="2.58997"
+                  />
+                  <path
+                    d="M99.6676 40.6396H47.869C45.6684 40.6396 43.8845 42.664 43.8845 45.1611C43.8845 47.6582 45.6684 49.6825 47.869 49.6825H99.6676C101.868 49.6825 103.652 47.6582 103.652 45.1611C103.652 42.664 101.868 40.6396 99.6676 40.6396Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.081 36.1182H68.4557C66.6219 36.1182 65.1353 37.8051 65.1353 39.8861C65.1353 41.967 66.6219 43.6539 68.4557 43.6539H79.081C80.9148 43.6539 82.4014 41.967 82.4014 39.8861C82.4014 37.8051 80.9148 36.1182 79.081 36.1182Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M108.854 76.9365C116.823 76.9365 120.808 85.2257 120.808 101.804C120.808 118.885 116.823 127.426 108.854 127.426"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M108.854 76.9365C116.823 76.9365 120.808 85.2257 120.808 101.804C120.808 117.88 116.823 126.421 108.854 127.426"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M109.515 67.2834C110.98 67.3705 112.276 65.0827 112.41 62.1734C112.545 59.2641 111.466 56.835 110.001 56.7479C108.536 56.6608 107.239 58.9486 107.105 61.8579C106.971 64.7672 108.049 67.1963 109.515 67.2834Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M37.7971 49.0545C38.913 88.7096 39.5386 110.943 40.6544 150.598C40.6544 158.51 45.7341 163.346 55.8934 165.104H92.086C102.245 163.346 107.325 158.51 107.325 150.598L110.182 49.0545H37.7971Z"
+                    fill="url(#paint1_linear_8_2094)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M51.7429 60.358L56.3915 156.061Z" fill="black" />
+                    <path
+                      d="M51.7429 60.358L56.3915 156.061"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M37.7969 49.308C38.0658 49.308 38.2869 49.5208 38.2969 49.7895L38.9609 67.8754C38.9694 68.1068 38.8178 68.3136 38.5947 68.3754C38.3716 68.4372 38.1352 68.3379 38.0234 68.1352L28.0625 50.0493C28.0625 50.0493 27.9773 49.8945 27.9796 49.7063 28.0693 49.5541C28.1593 49.4019 28.3232 49.308 28.5 49.308H37.7969Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="86.6074"
+                    cy="104.819"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="86.6073"
+                    cy="130.44"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2094"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2094"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2094"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2094"
+                      x1="37.7971"
+                      y1="49.0545"
+                      x2="110.182"
+                      y2="49.0545"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 6: ERROR NO WATER (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-ERROR_NO_WATER">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <g filter="url(#filter0_f_8_2115)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.838 73.9999 159.838C45.3919 159.838 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="#F97316"
+                      fill-opacity="0.45"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2115)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    opacity="0.950612"
+                    d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.464 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.464 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                    stroke="#F97316"
+                    stroke-width="2.58997"
+                  />
+                  <path
+                    d="M100.334 40.6396H48.5355C46.3349 40.6396 44.551 42.664 44.551 45.1611C44.551 47.6582 46.3349 49.6825 48.5355 49.6825H100.334C102.535 49.6825 104.319 47.6582 104.319 45.1611C104.319 42.664 102.535 40.6396 100.334 40.6396Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.7475 36.1182H69.1222C67.2884 36.1182 65.8018 37.8051 65.8018 39.8861C65.8018 41.967 67.2884 43.6539 69.1222 43.6539H79.7475C81.5813 43.6539 83.0679 41.967 83.0679 39.8861C83.0679 37.8051 81.5813 36.1182 79.7475 36.1182Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M109.521 76.9365C117.49 76.9365 121.474 85.2257 121.474 101.804C121.474 118.885 117.49 127.426 109.521 127.426"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M109.521 76.9365C117.49 76.9365 121.474 85.2257 121.474 101.804C121.474 117.88 117.49 126.421 109.521 127.426"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M110.181 67.2834C111.646 67.3705 112.943 65.0827 113.077 62.1734C113.211 59.2641 112.133 56.835 110.668 56.7479C109.203 56.6608 107.906 58.9486 107.772 61.8579C107.637 64.7672 108.716 67.1963 110.181 67.2834Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M38.4636 49.0545C39.5795 88.7096 40.2051 110.943 41.3209 150.598C41.3209 158.51 46.4006 163.346 56.5599 165.104H92.7525C102.912 163.346 107.991 158.51 107.991 150.598L110.849 49.0545H38.4636Z"
+                    fill="url(#paint1_linear_8_2115)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M52.4094 60.358L57.058 156.061Z" fill="black" />
+                    <path
+                      d="M52.4094 60.358L57.058 156.061"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M38.4634 49.308C38.7323 49.308 38.9534 49.5208 38.9634 49.7895L39.6274 67.8754C39.6359 68.1068 39.4844 68.3136 39.2612 68.3754C39.0381 68.4372 38.8017 68.3379 38.6899 68.1352L28.729 50.0493C28.729 50.0493 28.6438 49.8945 28.6461 49.7063 28.7358 49.5541C28.8258 49.4019 28.9897 49.308 29.1665 49.308H38.4634Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="87.2739"
+                    cy="104.819"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="87.2738"
+                    cy="130.44"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2115"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2115"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2115"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2115"
+                      x1="38.4636"
+                      y1="49.0545"
+                      x2="110.849"
+                      y2="49.0545"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+
+              <!-- 7: ERROR OVERHEAT (Verbatim) -->
+              <div class="kettle-svg-wrapper" id="kettle-ERROR_OVERHEAT">
+                <svg
+                  width="148"
+                  height="214"
+                  viewBox="0 0 148 214"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <g filter="url(#filter0_f_8_2136)">
+                    <path
+                      d="M73.9999 192.398C102.608 192.398 125.799 185.109 125.799 176.118C125.799 167.127 102.608 159.839 73.9999 159.839C45.3919 159.839 22.2004 167.127 22.2004 176.118C22.2004 185.109 45.3919 192.398 73.9999 192.398Z"
+                      fill="#EF4444"
+                      fill-opacity="0.55"
+                    />
+                  </g>
+                  <path
+                    d="M74.7399 178.338C99.2611 178.338 119.139 174.694 119.139 170.198C119.139 165.703 99.2611 162.058 74.7399 162.058C50.2187 162.058 30.3403 165.703 30.3403 170.198C30.3403 174.694 50.2187 178.338 74.7399 178.338Z"
+                    fill="url(#paint0_linear_8_2136)"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M74.7399 173.898C97.6264 173.898 116.179 171.579 116.179 168.718C116.179 165.858 97.6264 163.538 74.7399 163.538C51.8534 163.538 33.3003 165.858 33.3003 168.718C33.3003 171.579 51.8534 173.898 74.7399 173.898Z"
+                    fill="#D0CDC9"
+                  />
+                  <path
+                    opacity="0.23396"
+                    d="M74.7399 177.228C97.6264 177.228 116.179 174.412 116.179 170.938C116.179 167.465 97.6264 164.648 74.7399 164.648C51.8534 164.648 33.3003 167.465 33.3003 170.938C33.3003 174.412 51.8534 177.228 74.7399 177.228Z"
+                    stroke="#EF4444"
+                    stroke-width="2.58997"
+                  />
+                  <path
+                    d="M99.6676 40.3584H47.869C45.6684 40.3584 43.8845 42.3827 43.8845 44.8798C43.8845 47.3769 45.6684 49.4012 47.869 49.4012H99.6676C101.868 49.4012 103.652 47.3769 103.652 44.8798C103.652 42.3827 101.868 40.3584 99.6676 40.3584Z"
+                    fill="#E4E2DF"
+                  />
+                  <path
+                    d="M79.081 35.837H68.4557C66.6219 35.837 65.1353 37.524 65.1353 39.6049C65.1353 41.6858 66.6219 43.3727 68.4557 43.3727H79.081C80.9148 43.3727 82.4014 41.6858 82.4014 39.6049C82.4014 37.524 80.9148 35.837 79.081 35.837Z"
+                    fill="#D8D6D3"
+                  />
+                  <path
+                    d="M108.854 76.6553C116.823 76.6553 120.808 84.9445 120.808 101.523C120.808 118.604 116.823 127.144 108.854 127.144"
+                    stroke="#DDDBD8"
+                    stroke-width="13"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    opacity="0.6"
+                    d="M108.854 76.6553C116.823 76.6553 120.808 84.9445 120.808 101.523C120.808 117.599 116.823 126.14 108.854 127.144"
+                    stroke="#F0EEED"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M109.515 67.0022C110.98 67.0893 112.276 64.8015 112.41 61.8922C112.545 58.9829 111.466 56.5538 110.001 56.4667C108.536 56.3796 107.239 58.6674 107.105 61.5767C106.971 64.486 108.049 66.9151 109.515 67.0022Z"
+                    fill="#B7B4AE"
+                  />
+                  <path
+                    d="M37.7971 48.7733C38.913 88.4284 39.5386 110.661 40.6544 150.317C40.6544 158.229 45.7341 163.064 55.8934 164.823H92.086C102.245 163.064 107.325 158.229 107.325 150.317L110.182 48.7733H37.7971Z"
+                    fill="url(#paint1_linear_8_2136)"
+                  />
+                  <g opacity="0.5">
+                    <path d="M51.7429 60.0768L56.3915 155.78Z" fill="black" />
+                    <path
+                      d="M51.7429 60.0768L56.3915 155.78"
+                      stroke="white"
+                      stroke-opacity="0.35"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                    />
+                  </g>
+                  <path
+                    d="M37.7969 49.0269C38.0658 49.0269 38.2869 49.2396 38.2969 49.5083L38.9609 67.5942C38.9694 67.8256 38.8178 68.0324 38.5947 68.0942C38.3716 68.156 38.1352 68.0567 38.0234 67.854L28.0625 49.7681C27.9773 49.6133 27.9796 49.4251 28.0693 49.2729C28.1593 49.1207 28.3232 49.0269 28.5 49.0269H37.7969Z"
+                    fill="#E3E1DE"
+                    stroke="#E3E1DE"
+                    stroke-linejoin="round"
+                  />
+                  <ellipse
+                    cx="86.6074"
+                    cy="104.537"
+                    rx="6.3088"
+                    ry="48.9819"
+                    fill="#BFD3F4"
+                  />
+                  <ellipse
+                    cx="86.6073"
+                    cy="130.159"
+                    rx="3.65246"
+                    ry="15.0714"
+                    fill="#C1D8FF"
+                  />
+                  <defs>
+                    <filter
+                      id="filter0_f_8_2136"
+                      x="1.48064"
+                      y="139.119"
+                      width="145.039"
+                      height="73.9993"
+                      filterUnits="userSpaceOnUse"
+                      color-interpolation-filters="sRGB"
+                    >
+                      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+                      <feBlend
+                        mode="normal"
+                        in="SourceGraphic"
+                        in2="BackgroundImageFix"
+                        result="shape"
+                      />
+                      <feGaussianBlur
+                        stdDeviation="10.3599"
+                        result="effect1_foregroundBlur_8_2136"
+                      />
+                    </filter>
+                    <linearGradient
+                      id="paint0_linear_8_2136"
+                      x1="30.3403"
+                      y1="162.058"
+                      x2="30.3403"
+                      y2="178.338"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#CCC9C5" />
+                      <stop offset="1" stop-color="#B8B5B1" />
+                    </linearGradient>
+                    <linearGradient
+                      id="paint1_linear_8_2136"
+                      x1="37.7971"
+                      y1="48.7733"
+                      x2="110.182"
+                      y2="48.7733"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop stop-color="#E2E0DD" />
+                      <stop offset="0.4" stop-color="#F5F4F2" />
+                      <stop offset="1" stop-color="#D8D6D3" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- PLAYBACK CONTROLS BAR -->
+          <div class="controls-bar">
+            <button
+              class="control-btn"
+              id="btn-prev"
+              onclick="navigateState(-1)"
+            >
+              &larr; Prev
+            </button>
+
+            <select
+              class="dropdown-select"
+              id="state-dropdown"
+              onchange="changeState(this.value)"
+            >
+              <option value="OFF">OFF</option>
+              <option value="IDLE" selected>IDLE</option>
+              <option value="HEATING">HEATING</option>
+              <option value="READY">READY</option>
+              <option value="KEEP_WARM">KEEP_WARM</option>
+              <option value="ERROR_NO_WATER">ERROR_NO_WATER</option>
+              <option value="ERROR_OVERHEAT">ERROR_OVERHEAT</option>
+            </select>
+
+            <button
+              class="control-btn"
+              id="btn-next"
+              onclick="navigateState(1)"
+            >
+              Next &rarr;
+            </button>
+
+            <button
+              class="control-btn cycle-btn"
+              id="btn-cycle"
+              onclick="toggleAutoCycle()"
+            >
+              Auto Cycle
+            </button>
+          </div>
+
+          <!-- REAL-TIME SPECIFICATION TELEMETRY -->
+          <div class="telemetry-card">
+            <div class="telemetry-title">Specification Behavior Telemetry</div>
+            <div class="telemetry-grid">
+              <div class="telemetry-item">
+                <span class="telemetry-label">STATE CLASSIFICATION</span>
+                <span class="telemetry-value" id="spec-class-val">STANDBY</span>
+              </div>
+              <div class="telemetry-item">
+                <span class="telemetry-label">FEEDBACK LANGUAGE</span>
+                <span class="telemetry-value" id="spec-lang-val"
+                  >MAINTENANCE SIGNATURE</span
+                >
+              </div>
+              <div class="telemetry-item">
+                <span class="telemetry-label">LED EMISSION WAVE</span>
+                <span class="telemetry-value" id="spec-led-wave"
+                  >#F5F5F5 (White)</span
+                >
+              </div>
+              <div class="telemetry-item">
+                <span class="telemetry-label">RHYTHMIC INTERVAL</span>
+                <span class="telemetry-value" id="spec-tempo-val"
+                  >Steady State</span
+                >
+              </div>
+              <div class="telemetry-item" style="grid-column: span 2">
+                <span class="telemetry-label">STATE DESCRIPTION</span>
+                <span
+                  class="telemetry-value"
+                  id="spec-desc-val"
+                  style="
+                    font-weight: normal;
+                    color: var(--text-accent);
+                    font-size: 0.85rem;
+                  "
+                >
+                  Kettle is powered up and in a dormant state. A soft white
+                  ambient base glow communicates device presence and functional
+                  readiness.
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: SPECIFICATION LIST CARDS -->
+        <div class="state-list-container" id="cards-stack">
+          <!-- CARD: OFF -->
+          <div
+            class="state-card card-off"
+            id="card-OFF"
+            onclick="changeState('OFF')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-off"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">OFF</span>
+                  <span class="shortcut-key">1</span>
+                </div>
+                <span class="card-description"
+                  >Fully de-energized interface. No visual outputs active.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-off">DE-ENERGIZED</span>
+          </div>
+
+          <!-- CARD: IDLE -->
+          <div
+            class="state-card card-idle active"
+            id="card-IDLE"
+            onclick="changeState('IDLE')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-idle"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">IDLE</span>
+                  <span class="shortcut-key">2</span>
+                </div>
+                <span class="card-description"
+                  >Neutral standby beacon. Low intensity static white
+                  glow.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-standby">STANDBY</span>
+          </div>
+
+          <!-- CARD: HEATING -->
+          <div
+            class="state-card card-heating"
+            id="card-HEATING"
+            onclick="changeState('HEATING')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-heating"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">HEATING</span>
+                  <span class="shortcut-key">3</span>
+                </div>
+                <span class="card-description"
+                  >Rhythmic 2s blue breathing pulse synchronized with warm steam
+                  curves.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-progress">PROGRESS</span>
+          </div>
+
+          <!-- CARD: READY -->
+          <div
+            class="state-card card-ready"
+            id="card-READY"
+            onclick="changeState('READY')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-ready"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">READY</span>
+                  <span class="shortcut-key">4</span>
+                </div>
+                <span class="card-description"
+                  >Transitional confirmation. Two sharp green flashes then
+                  static green.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-confirm">CONFIRM</span>
+          </div>
+
+          <!-- CARD: KEEP_WARM -->
+          <div
+            class="state-card card-keepwarm"
+            id="card-KEEP_WARM"
+            onclick="changeState('KEEP_WARM')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-keepwarm"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">KEEP WARM</span>
+                  <span class="shortcut-key">5</span>
+                </div>
+                <span class="card-description"
+                  >Gentle 4s warm amber pulse indicating safety-monitored heat
+                  maintenance.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-maintenance">MAINTENANCE</span>
+          </div>
+
+          <!-- CARD: ERROR_NO_WATER -->
+          <div
+            class="state-card card-nowater"
+            id="card-ERROR_NO_WATER"
+            onclick="changeState('ERROR_NO_WATER')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-nowater"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">ERROR: NO WATER</span>
+                  <span class="shortcut-key">6</span>
+                </div>
+                <span class="card-description"
+                  >Mid-urgency orange hazard flash. Operation restricted.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-error">ERROR</span>
+          </div>
+
+          <!-- CARD: ERROR_OVERHEAT -->
+          <div
+            class="state-card card-overheat"
+            id="card-ERROR_OVERHEAT"
+            onclick="changeState('ERROR_OVERHEAT')"
+          >
+            <div class="card-left">
+              <div class="state-swatch swatch-overheat"></div>
+              <div class="card-details">
+                <div class="card-title-row">
+                  <span class="card-name">ERROR: OVERHEAT</span>
+                  <span class="shortcut-key">7</span>
+                </div>
+                <span class="card-description"
+                  >Aggressive red warning pulse with micro thermal vibration.
+                  Fault.</span
+                >
+              </div>
+            </div>
+            <span class="card-badge badge-error">CRITICAL</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- FOOTER: UNIVERSITY PUI SPECIFICATION MATRIX -->
+      <div class="spec-matrix-section">
+        <div class="matrix-title">Behavior Pattern Specification Matrix</div>
+        <div class="table-wrapper">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>STATE ID</th>
+                <th>COLOR HEX</th>
+                <th>PUI SIGNAL CLASS</th>
+                <th>RHYTHMIC INTERVAL</th>
+                <th>USER ACTION REQUIRED / TRANSITION TRIGGER</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="matrix-state-label">OFF</td>
+                <td>N/A</td>
+                <td>DE-ENERGIZED</td>
+                <td>Zero Output</td>
+                <td>
+                  Power cord unplugged or power button in inactive position.
+                </td>
+              </tr>
+              <tr>
+                <td class="matrix-state-label" style="color: var(--color-idle)">
+                  IDLE
+                </td>
+                <td>#F5F5F5</td>
+                <td>MAINTENANCE (STANDBY)</td>
+                <td>Steady State</td>
+                <td>
+                  Press and release control ring to initialize heat sequence.
+                </td>
+              </tr>
+              <tr>
+                <td
+                  class="matrix-state-label"
+                  style="color: var(--color-heating)"
+                >
+                  HEATING
+                </td>
+                <td>#2F80ED</td>
+                <td>PROGRESSIVE SIGNATURE</td>
+                <td>Sinusoidal (2.0s)</td>
+                <td>
+                  Target temperature selection triggers active progress; turns
+                  off upon error.
+                </td>
+              </tr>
+              <tr>
+                <td
+                  class="matrix-state-label"
+                  style="color: var(--color-ready)"
+                >
+                  READY
+                </td>
+                <td>#27AE60</td>
+                <td>CONFIRMATIVE TRANSITION</td>
+                <td>Dual Flash + Solid</td>
+                <td>
+                  Water boiled (100&deg;C). Lift vessel to break contact and
+                  revert to standby.
+                </td>
+              </tr>
+              <tr>
+                <td
+                  class="matrix-state-label"
+                  style="color: var(--color-keepwarm)"
+                >
+                  KEEP_WARM
+                </td>
+                <td>#F2C94C</td>
+                <td>MAINTENANCE SIGNATURE</td>
+                <td>Relaxed Breathe (4.0s)</td>
+                <td>
+                  User activates thermal target hold. System monitors elements
+                  at reduced cycles.
+                </td>
+              </tr>
+              <tr>
+                <td
+                  class="matrix-state-label"
+                  style="color: var(--color-nowater)"
+                >
+                  ERROR_NO_WATER
+                </td>
+                <td>#F2994A</td>
+                <td>FAULT ALERT (WARNING)</td>
+                <td>Standard Pulse (1.2s)</td>
+                <td>
+                  Thermal weight threshold violated. Add minimum 250ml fluid to
+                  clear lock.
+                </td>
+              </tr>
+              <tr>
+                <td
+                  class="matrix-state-label"
+                  style="color: var(--color-overheat)"
+                >
+                  ERROR_OVERHEAT
+                </td>
+                <td>#EB5757</td>
+                <td>FAULT ALERT (CRITICAL)</td>
+                <td>Aggressive Strobing (0.6s)</td>
+                <td>
+                  Dry boil thermal fuse triggered. Disconnect power instantly;
+                  leave to cool down.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- KEYBOARD SHORTCUT LEGEND BAR -->
+      <div class="keyboard-legend-bar">
+        <div class="legend-title">Hardware Input Emulator Legend</div>
+        <div class="legend-keys">
+          <div class="key-badge"><span>[1]</span> OFF</div>
+          <div class="key-badge"><span>[2]</span> IDLE</div>
+          <div class="key-badge"><span>[3]</span> HEATING</div>
+          <div class="key-badge"><span>[4]</span> READY</div>
+          <div class="key-badge"><span>[5]</span> KEEP_WARM</div>
+          <div class="key-badge"><span>[6]</span> DRY RUN</div>
+          <div class="key-badge"><span>[7]</span> OVERHEAT</div>
+          <div class="key-badge"><span>[&larr; / &rarr;]</span> NAVIGATE</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SPECS CONTROLLER JAVASCRIPT -->
+    <script>
+      // STATE DICTIONARY (METADATA SOURCE OF TRUTH)
+      const STATE_MAP = {
+        OFF: {
+          id: "OFF",
+          name: "OFF",
+          puiClass: "DE-ENERGIZED",
+          puiLang: "NO DISPLAY",
+          wave: "Inactive (0nm)",
+          tempo: "Zero visual emission",
+          badgeClass: "badge-off",
+          desc: "The appliance is completely de-energized. All sensory UI channels are dead, verifying absolute power separation.",
+          initTemp: null,
+        },
+        IDLE: {
+          id: "IDLE",
+          name: "IDLE",
+          puiClass: "STANDBY STATUS",
+          puiLang: "MAINTENANCE SIGNATURE",
+          wave: "#F5F5F5 (White)",
+          tempo: "Steady State (Continuous)",
+          badgeClass: "badge-standby",
+          desc: "Power verified. The base emits a neutral, steady white ambient indicator. Neutral lighting shows safety and idle readiness.",
+          initTemp: 22.0,
+        },
+        HEATING: {
+          id: "HEATING",
+          name: "HEATING",
+          puiClass: "PROGRESSIVE SIGNATURE",
+          puiLang: "Sinusoidal Breathing Glow",
+          wave: "#2F80ED (Blue)",
+          tempo: "2.0s Sinusoidal breathing",
+          badgeClass: "badge-progress",
+          desc: "Active power transfer in progress. A heavy, rhythmic blue pulse mimics breathing, translating operational activity into an organic feeling, complete with rising steam.",
+          initTemp: 22.0,
+        },
+        READY: {
+          id: "READY",
+          name: "READY",
+          puiClass: "CONFIRMATIVE TRANSITION",
+          puiLang: "Double Flash & Stabilize",
+          wave: "#27AE60 (Green)",
+          tempo: "0.4s Dual transients, then Solid",
+          badgeClass: "badge-confirm",
+          desc: "Boil achievement target met. Instantly triggers a visual double flash to command user attention, before settling into a reassuring green standby beacon.",
+          initTemp: 100.0,
+        },
+        KEEP_WARM: {
+          id: "KEEP_WARM",
+          name: "KEEP WARM",
+          puiClass: "MAINTENANCE SIGNATURE",
+          puiLang: "Dimmed Slow Breathe",
+          wave: "#F2C94C (Amber)",
+          tempo: "4.0s Calm Maintenance Breath",
+          badgeClass: "badge-maintenance",
+          desc: "Active thermal hold enabled. A very slow, gentle amber breathing cycle indicates warmth preservation without active boiling or alarm triggers.",
+          initTemp: 85.0,
+        },
+        ERROR_NO_WATER: {
+          id: "ERROR_NO_WATER",
+          name: "ERROR: NO WATER",
+          puiClass: "FAULT ALERT (WARNING)",
+          puiLang: "Warning Pulsation Cycle",
+          wave: "#F2994A (Orange)",
+          tempo: "1.2s Pulsation cycle",
+          badgeClass: "badge-error",
+          desc: "System locked to prevent element failure. A persistent, intermediate orange alert rhythm signals user action is needed (add water).",
+          initTemp: 35.0,
+        },
+        ERROR_OVERHEAT: {
+          id: "ERROR_OVERHEAT",
+          name: "ERROR: OVERHEAT",
+          puiClass: "FAULT ALERT (CRITICAL)",
+          puiLang: "Critical Urgency Flash",
+          wave: "#EB5757 (Red)",
+          tempo: "0.6s High Urgency strobing",
+          badgeClass: "badge-error",
+          desc: "Thermal thresholds exceeded. Instantly shifts to high-frequency strobe with thermal vibration to capture ambient field attention, requiring physical restart.",
+          initTemp: 118.0,
+        },
+      };
+
+      const STATE_ORDER = [
+        "OFF",
+        "IDLE",
+        "HEATING",
+        "READY",
+        "KEEP_WARM",
+        "ERROR_NO_WATER",
+        "ERROR_OVERHEAT",
+      ];
+      let activeState = "IDLE";
+
+      // Simulation variables
+      let simTemp = 22.0;
+      let simInterval = null;
+      let autoCycleTimer = null;
+      let isAutoCycling = false;
+
+      window.onload = function () {
+        // Apply initial state
+        changeState("IDLE");
+
+        // Start temperature simulation loop
+        startTemperatureSimulation();
+
+        // Listen to keyboard emulator keydowns
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "1") changeState("OFF");
+          else if (e.key === "2") changeState("IDLE");
+          else if (e.key === "3") changeState("HEATING");
+          else if (e.key === "4") changeState("READY");
+          else if (e.key === "5") changeState("KEEP_WARM");
+          else if (e.key === "6") changeState("ERROR_NO_WATER");
+          else if (e.key === "7") changeState("ERROR_OVERHEAT");
+          else if (e.key === "ArrowRight") navigateState(1);
+          else if (e.key === "ArrowLeft") navigateState(-1);
+        });
+      };
+
+      // PRINCIPAL STATE MACHINE CONTROLLER
+      function changeState(stateId) {
+        if (!STATE_MAP[stateId]) return;
+
+        // If auto-cycling is running and state is changed manually, disable cycle unless clicked explicitly
+        if (isAutoCycling && arguments.callee.caller !== autoCycleLoop) {
+          stopAutoCycle();
+        }
+
+        activeState = stateId;
+        const data = STATE_MAP[stateId];
+
+        // 1. Update Preview Container Class for correct CSS animations targeting
+        const dashboard = document.getElementById("dashboard-node");
+        dashboard.className = "dashboard active-" + stateId;
+
+        // 2. Toggle SVG displays
+        document.querySelectorAll(".kettle-svg-wrapper").forEach((wrapper) => {
+          wrapper.classList.remove("active");
+        });
+        const activeSVGWrapper = document.getElementById("kettle-" + stateId);
+        if (activeSVGWrapper) {
+          activeSVGWrapper.classList.add("active");
+
+          // Force reset animations for transitional states (especially READY flash restart)
+          if (stateId === "READY") {
+            const paths = activeSVGWrapper.querySelectorAll("g, path");
+            paths.forEach((el) => {
+              const anim = window.getComputedStyle(el).animation;
+              el.style.animation = "none";
+              el.offsetHeight; /* Trigger reflow to restart CSS anim timeline */
+              el.style.animation = null;
+            });
+          }
+        }
+
+        // 3. Highlight relative grid card on right
+        document.querySelectorAll(".state-card").forEach((card) => {
+          card.classList.remove("active");
+        });
+        const activeCard = document.getElementById("card-" + stateId);
+        if (activeCard) {
+          activeCard.classList.add("active");
+          // Scroll slightly if card overflow in view
+          activeCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+
+        // 4. Update Header Dropdown Selector
+        document.getElementById("state-dropdown").value = stateId;
+
+        // 5. Update Telemetry displays
+        document.getElementById("spec-class-val").innerText = data.puiClass;
+        document.getElementById("spec-lang-val").innerText = data.puiLang;
+        document.getElementById("spec-led-wave").innerText = data.wave;
+        document.getElementById("spec-tempo-val").innerText = data.tempo;
+        document.getElementById("spec-desc-val").innerText = data.desc;
+
+        // 6. Preview overlay Badge updates
+        const viewBadge = document.getElementById("chamber-state-badge");
+        viewBadge.innerText = data.id.replace("_", " ");
+
+        // Adjust Badge colors to match state color
+        if (stateId === "OFF") {
+          viewBadge.style.color = "var(--color-off)";
+          viewBadge.style.borderColor = "rgba(113, 128, 150, 0.4)";
+        } else if (stateId === "IDLE") {
+          viewBadge.style.color = "#FFFFFF";
+          viewBadge.style.borderColor = "rgba(255, 255, 255, 0.3)";
+        } else if (stateId === "HEATING") {
+          viewBadge.style.color = "var(--color-heating)";
+          viewBadge.style.borderColor = "rgba(47, 128, 237, 0.5)";
+        } else if (stateId === "READY") {
+          viewBadge.style.color = "var(--color-ready)";
+          viewBadge.style.borderColor = "rgba(39, 174, 96, 0.5)";
+        } else if (stateId === "KEEP_WARM") {
+          viewBadge.style.color = "var(--color-keepwarm)";
+          viewBadge.style.borderColor = "rgba(242, 201, 76, 0.5)";
+        } else if (stateId === "ERROR_NO_WATER") {
+          viewBadge.style.color = "var(--color-nowater)";
+          viewBadge.style.borderColor = "rgba(242, 153, 74, 0.5)";
+        } else if (stateId === "ERROR_OVERHEAT") {
+          viewBadge.style.color = "var(--color-overheat)";
+          viewBadge.style.borderColor = "rgba(235, 87, 87, 0.5)";
+        }
+
+        // 7. Reset simulation temperature target on explicit state shift
+        if (data.initTemp !== null) {
+          simTemp = data.initTemp;
+        }
+      }
+
+      // NEXT / PREVIOUS NAVIGATION BUTTONS
+      function navigateState(direction) {
+        let index = STATE_ORDER.indexOf(activeState);
+        index = (index + direction + STATE_ORDER.length) % STATE_ORDER.length;
+        changeState(STATE_ORDER[index]);
+      }
+
+      // PHYSICAL TEMPERATURE SIMULATOR
+      // Simulates thermal trends based on target state behavior to showcase PUI integration
+      function startTemperatureSimulation() {
+        if (simInterval) clearInterval(simInterval);
+
+        const tempDisplay = document.getElementById("simulator-temp-display");
+        const tempDot = document.getElementById("simulator-status-dot");
+
+        simInterval = setInterval(() => {
+          if (activeState === "OFF") {
+            tempDisplay.innerText = "OFF";
+            tempDot.style.backgroundColor = "transparent";
+            tempDot.className = "temp-dot";
+          } else if (activeState === "IDLE") {
+            // Drift back to room temp slowly
+            simTemp += (22.0 - simTemp) * 0.1;
+            tempDisplay.innerText = simTemp.toFixed(1) + " °C";
+            tempDot.style.backgroundColor = "var(--color-idle)";
+            tempDot.className = "temp-dot";
+          } else if (activeState === "HEATING") {
+            // Actively Boil water
+            simTemp += 1.8;
+            if (simTemp >= 100.0) {
+              simTemp = 100.0;
+              // Transition to READY automatically when boil reached
+              // Demonstrating product transition behavior
+              changeState("READY");
+            }
+            tempDisplay.innerText = simTemp.toFixed(1) + " °C";
+            tempDot.style.backgroundColor = "var(--color-heating)";
+            tempDot.className = "temp-dot simulating";
+          } else if (activeState === "READY") {
+            // Slow cooling
+            simTemp -= 0.15;
+            if (simTemp < 80.0) simTemp = 80.0; // rest at 80
+            tempDisplay.innerText = simTemp.toFixed(1) + " °C";
+            tempDot.style.backgroundColor = "var(--color-ready)";
+            tempDot.className = "temp-dot";
+          } else if (activeState === "KEEP_WARM") {
+            // Oscillation holding around 85 degrees
+            if (simTemp < 83.0) simTemp += 0.8;
+            else if (simTemp > 86.0) simTemp -= 0.6;
+            else simTemp += (Math.random() - 0.5) * 0.4;
+            tempDisplay.innerText = simTemp.toFixed(1) + " °C";
+            tempDot.style.backgroundColor = "var(--color-keepwarm)";
+            tempDot.className = "temp-dot simulating";
+          } else if (activeState === "ERROR_NO_WATER") {
+            // Dry run overheating sensor lock
+            simTemp += (42.0 - simTemp) * 0.15;
+            tempDisplay.innerText = "Err: Dry";
+            tempDot.style.backgroundColor = "var(--color-nowater)";
+            tempDot.className = "temp-dot simulating";
+          } else if (activeState === "ERROR_OVERHEAT") {
+            // Overheat critical lock
+            tempDisplay.innerText = "Err: 118°C";
+            tempDot.style.backgroundColor = "var(--color-overheat)";
+            tempDot.className = "temp-dot simulating";
+          }
+        }, 150);
+      }
+
+      // AUTO SPEC WALKTHROUGH CYCLE
+      // Reviews physical visual behaviors one by one sequentially
+      function toggleAutoCycle() {
+        const btn = document.getElementById("btn-cycle");
+        if (isAutoCycling) {
+          stopAutoCycle();
+        } else {
+          isAutoCycling = true;
+          btn.classList.add("active");
+          btn.innerText = "Stop Cycle";
+
+          // Start sequence looping immediately
+          autoCycleLoop();
+          autoCycleTimer = setInterval(autoCycleLoop, 4500); // 4.5 seconds per PUI demonstration
+        }
+      }
+
+      function autoCycleLoop() {
+        let index = STATE_ORDER.indexOf(activeState);
+        index = (index + 1) % STATE_ORDER.length;
+        changeState(STATE_ORDER[index]);
+      }
+
+      function stopAutoCycle() {
+        isAutoCycling = false;
+        if (autoCycleTimer) {
+          clearInterval(autoCycleTimer);
+          autoCycleTimer = null;
+        }
+        const btn = document.getElementById("btn-cycle");
+        btn.classList.remove("active");
+        btn.innerText = "Auto Cycle";
+      }
+    </script>
+  </body>
+</html>
